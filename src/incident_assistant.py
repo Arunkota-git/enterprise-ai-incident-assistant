@@ -1,68 +1,62 @@
-import time
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_google_genai import ChatGoogleGenerativeAI
 
-from google import genai
-from google.genai.errors import ServerError
+from src.config import GEMINI_API_KEY, GEMINI_MODEL
 
-from src.config import (
-    GEMINI_API_KEY,
-    GEMINI_MODEL,
-    GEMINI_FALLBACK_MODEL,
+
+model = ChatGoogleGenerativeAI(
+    model=GEMINI_MODEL,
+    api_key=GEMINI_API_KEY,
+    temperature=0,
+    max_retries=2,
 )
 
 
-client = genai.Client(api_key=GEMINI_API_KEY)
-
-
-def call_gemini(model: str, prompt: str) -> str:
-    max_attempts = 3
-    delay = 2
-
-    for attempt in range(max_attempts):
-        try:
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-            )
-
-            return response.text
-
-        except ServerError:
-            if attempt == max_attempts - 1:
-                raise
-
-            time.sleep(delay)
-            delay *= 2
-
-
-def analyse_incident(incident: str) -> str:
-    prompt = f"""
+prompt = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """
 You are an enterprise IT incident triage assistant.
 
-Analyse the following incident.
+Analyse incidents accurately and concisely.
 
 Return:
 1. Short summary
 2. Severity: Low, Medium, High, or Critical
 3. Category
 4. Recommended next action
-
+""",
+        ),
+        (
+            "human",
+            """
 Incident:
+
 {incident}
-"""
+""",
+        ),
+    ]
+)
 
-    try:
-        return call_gemini(
-            GEMINI_MODEL,
-            prompt,
-        )
 
-    except ServerError:
-        print(
-            f"Primary model unavailable. "
-            f"Switching to {GEMINI_FALLBACK_MODEL}."
-        )
+output_parser = StrOutputParser()
 
-        return call_gemini(
-            GEMINI_FALLBACK_MODEL,
-            prompt,
-        )
+
+chain = prompt | model | output_parser
+
+
+
+def analyse_incident(incident: str) -> str:
+    print("Calling Gemini...")
+
+    result = chain.invoke(
+        {
+            "incident": incident
+        }
+    )
+
+    print("Gemini response received.")
+
+    return result
