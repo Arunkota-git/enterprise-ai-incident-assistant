@@ -1,4 +1,4 @@
-from langchain_core.output_parsers import StrOutputParser
+from src.models import IncidentAnalysis
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -10,6 +10,11 @@ model = ChatGoogleGenerativeAI(
     api_key=GEMINI_API_KEY,
     temperature=0,
     max_retries=2,
+)
+
+structured_model = model.with_structured_output(
+    IncidentAnalysis,
+    method="json_schema",
 )
 
 
@@ -41,22 +46,16 @@ Incident:
 )
 
 
-output_parser = StrOutputParser()
-
-
-chain = prompt | model | output_parser
+chain = prompt | structured_model
 
 
 
-def analyse_incident(incident: str) -> str:
-    print("Calling Gemini...")
+def analyse_incident(
+    incident: str,
+) -> IncidentAnalysis:
 
-    result = chain.invoke(
+    return chain.invoke(
         {
-            "incident": incident
+            "incident": incident,
         }
     )
-
-    print("Gemini response received.")
-
-    return result
