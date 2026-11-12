@@ -3,7 +3,9 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 from src.config import GEMINI_API_KEY, GEMINI_MODEL
 from src.models import IncidentAnalysis
+import logging
 
+logger = logging.getLogger(__name__)
 
 model = ChatGoogleGenerativeAI(
     model=GEMINI_MODEL,
@@ -45,14 +47,21 @@ chain = prompt | structured_model
 
 
 def analyse_incident(incident: str) -> IncidentAnalysis:
-    print("Calling Gemini...")
+    logger.info("Starting incident analysis")
 
-    result = chain.invoke(
-        {
-            "incident": incident,
-        }
-    )
+    try:
+        result = chain.invoke(
+            {
+                "incident": incident,
+            }
+        )
 
-    print("Gemini response received.")
+        logger.info("Incident analysis completed successfully")
 
-    return result
+        return result
+
+    except Exception as error:
+        logger.exception("Incident analysis failed")
+        raise RuntimeError(
+            "Unable to analyse incident using the AI service"
+        ) from error
