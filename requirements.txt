@@ -3,6 +3,7 @@ anyio==4.16.0
 certifi==2026.10.23
 cffi==2.1.1
 charset-normalizer==3.5.2
+colorama==0.4.6
 cryptography==50.0.2
 distro==1.9.0
 filetype==1.2.0
@@ -14,6 +15,7 @@ httpcore2==2.16.0
 httpx==0.28.1
 httpx2==2.16.0
 idna==3.20
+iniconfig==2.3.1
 jsonpatch==1.45
 jsonpointer==3.10
 langchain==1.4.9
@@ -28,11 +30,14 @@ langsmith==0.14.17
 orjson==3.13.0
 ormsgpack==1.13.1
 packaging==26.3
+pluggy==1.7.0
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.12
 pydantic==2.14.3
 pydantic_core==2.50.4
+Pygments==2.21.0
+pytest==9.2.0
 python-dotenv==1.2.4
 PyYAML==6.0.3
 requests==2.34.2
