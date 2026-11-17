@@ -3,16 +3,17 @@ import pytest
 from src import incident_assistant
 
 
-class FakeFailingChain:
-    def invoke(self, data):
-        raise Exception("Simulated Gemini failure")
+class FakeFailingModel:
+    def invoke(self, messages):
+        raise Exception("AI service unavailable")
 
 
 def test_analyse_incident_handles_ai_failure(monkeypatch):
+
     monkeypatch.setattr(
         incident_assistant,
-        "chain",
-        FakeFailingChain(),
+        "tool_enabled_model",
+        FakeFailingModel(),
     )
 
     with pytest.raises(

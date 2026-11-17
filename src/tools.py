@@ -1,0 +1,215 @@
+import httpx
+from langchain_core.tools import tool
+from src.config import MONITORING_API_URL
+
+
+SERVICE_HEALTH = {
+    "payment-service": {
+        "service": "payment-service",
+        "status": "degraded",
+        "latency_ms": 820,
+        "error_rate": 7.4,
+        "active_instances": 5,
+        "healthy_instances": 3,
+    },
+    "order-service": {
+        "service": "order-service",
+        "status": "healthy",
+        "latency_ms": 145,
+        "error_rate": 0.3,
+        "active_instances": 6,
+        "healthy_instances": 6,
+    },
+    "customer-service": {
+        "service": "customer-service",
+        "status": "healthy",
+        "latency_ms": 110,
+        "error_rate": 0.1,
+        "active_instances": 4,
+        "healthy_instances": 4,
+    },
+}
+
+
+SERVICE_ALIASES = {
+    "payment-api": "payment-service",
+    "payments-api": "payment-service",
+    "payment": "payment-service",
+    "payments": "payment-service",
+
+    "order-api": "order-service",
+    "orders-api": "order-service",
+    "order": "order-service",
+    "orders": "order-service",
+
+    "customer-api": "customer-service",
+    "customers-api": "customer-service",
+    "customer": "customer-service",
+    "customers": "customer-service",
+}
+
+
+@tool
+def get_service_health(service_name: str) -> dict:
+    """
+    Get the current health and monitoring metrics for an enterprise service.
+    """
+
+    normalized_name = service_name.strip().lower()
+
+    canonical_name = SERVICE_ALIASES.get(
+        normalized_name,
+        normalized_name,
+    )
+
+    url = (
+        f"{MONITORING_API_URL}/"
+        f"services/{canonical_name}/health"
+    )
+
+    try:
+        response = httpx.get(
+            url,
+            timeout=5.0,
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            return {
+                "service": canonical_name,
+                "status": "unknown",
+                "message": (
+                    f"No monitoring data found for '{canonical_name}'."
+                ),
+            }
+
+        raise
+
+    except httpx.RequestError as error:
+        return {
+            "service": canonical_name,
+            "status": "unavailable",
+            "message": "Monitoring service could not be reached.",
+            "error": str(error),
+        }
+
+
+@tool
+def get_recent_logs(service_name: str) -> dict:
+    """
+    Get recent application logs for an enterprise service.
+
+    Use this tool when investigating errors, exceptions, failures,
+    timeouts, database problems, dependency problems, or when the
+    cause of an incident needs investigation.
+    """
+
+    normalized_name = service_name.strip().lower()
+
+    canonical_name = SERVICE_ALIASES.get(
+        normalized_name,
+        normalized_name,
+    )
+
+    url = (
+        f"{MONITORING_API_URL}/"
+        f"services/{canonical_name}/logs"
+    )
+
+    try:
+        response = httpx.get(
+            url,
+            timeout=5.0,
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    except httpx.HTTPStatusError as error:
+
+        if error.response.status_code == 404:
+            return {
+                "service": canonical_name,
+                "status": "unknown",
+                "message": (
+                    f"No recent logs found for "
+                    f"'{canonical_name}'."
+                ),
+            }
+
+        raise
+
+    except httpx.RequestError as error:
+
+        return {
+            "service": canonical_name,
+            "status": "unavailable",
+            "message": (
+                "Monitoring log service could not be reached."
+            ),
+            "error": str(error),
+        }
+
+
+@tool
+def get_recent_deployments(service_name: str) -> dict:
+    """
+    Get recent deployments for an enterprise service.
+
+    Use this tool when investigating whether a recent release,
+    deployment, configuration change, or version update may have
+    contributed to an incident.
+    """
+
+    normalized_name = service_name.strip().lower()
+
+    canonical_name = SERVICE_ALIASES.get(
+        normalized_name,
+        normalized_name,
+    )
+
+    url = (
+        f"{MONITORING_API_URL}/"
+        f"services/{canonical_name}/deployments"
+    )
+
+    try:
+        response = httpx.get(
+            url,
+            timeout=5.0,
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    except httpx.HTTPStatusError as error:
+
+        if error.response.status_code == 404:
+            return {
+                "service": canonical_name,
+                "status": "unknown",
+                "message": (
+                    f"No deployment information found for "
+                    f"'{canonical_name}'."
+                ),
+            }
+
+        raise
+
+    except httpx.RequestError as error:
+
+        return {
+            "service": canonical_name,
+            "status": "unavailable",
+            "message": (
+                "Deployment information service "
+                "could not be reached."
+            ),
+            "error": str(error),
+        }
