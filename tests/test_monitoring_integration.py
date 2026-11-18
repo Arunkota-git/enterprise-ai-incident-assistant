@@ -1,6 +1,9 @@
+import pytest
+
 from src.tools import get_service_health
 
 
+@pytest.mark.integration
 def test_monitoring_api_integration():
 
     result = get_service_health.invoke(
