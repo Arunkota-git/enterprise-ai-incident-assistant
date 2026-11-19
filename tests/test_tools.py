@@ -1,6 +1,6 @@
 import httpx
 from src.tools import get_service_health
-
+from src.tools import normalize_service_name
 
 class FakeResponse:
     status_code = 200
@@ -107,3 +107,41 @@ def test_get_service_health_unknown_service(monkeypatch):
 
     assert result["service"] == "unknown-service"
     assert result["status"] == "unknown"
+
+from src.tools import normalize_service_name
+
+
+def test_normalize_payment_api_with_space():
+
+    result = normalize_service_name(
+        "Payment API"
+    )
+
+    assert result == "payment-service"
+
+
+def test_normalize_payment_api_with_hyphen():
+
+    result = normalize_service_name(
+        "payment-api"
+    )
+
+    assert result == "payment-service"
+
+
+def test_normalize_payment_api_with_underscore():
+
+    result = normalize_service_name(
+        "payment_api"
+    )
+
+    assert result == "payment-service"
+
+
+def test_normalize_service_name_case_insensitive():
+
+    result = normalize_service_name(
+        "PAYMENT API"
+    )
+
+    assert result == "payment-service"

@@ -4,6 +4,7 @@ from src.config import MONITORING_API_URL
 from src.services.knowledge_service import (
     search_runbook_knowledge,
 )
+import re
 
 
 SERVICE_HEALTH = {
@@ -34,22 +35,67 @@ SERVICE_HEALTH = {
 }
 
 
+import re
+
+
 SERVICE_ALIASES = {
     "payment-api": "payment-service",
     "payments-api": "payment-service",
     "payment": "payment-service",
     "payments": "payment-service",
+    "payment-service": "payment-service",
 
     "order-api": "order-service",
     "orders-api": "order-service",
     "order": "order-service",
     "orders": "order-service",
+    "order-service": "order-service",
 
     "customer-api": "customer-service",
     "customers-api": "customer-service",
     "customer": "customer-service",
     "customers": "customer-service",
+    "customer-service": "customer-service",
 }
+
+
+def normalize_service_name(
+    service_name: str,
+) -> str:
+    """
+    Convert natural-language service names into
+    canonical enterprise service identifiers.
+
+    Examples:
+        Payment API
+        payment_api
+        payment-api
+        PAYMENT API
+
+    all become:
+        payment-service
+    """
+
+    normalized = service_name.strip().lower()
+
+    # Convert spaces and underscores to hyphens
+    normalized = re.sub(
+        r"[\s_]+",
+        "-",
+        normalized,
+    )
+
+    # Remove repeated hyphens
+    normalized = re.sub(
+        r"-+",
+        "-",
+        normalized,
+    )
+
+    return SERVICE_ALIASES.get(
+        normalized,
+        normalized,
+    )
 
 
 @tool
@@ -58,11 +104,8 @@ def get_service_health(service_name: str) -> dict:
     Get the current health and monitoring metrics for an enterprise service.
     """
 
-    normalized_name = service_name.strip().lower()
-
-    canonical_name = SERVICE_ALIASES.get(
-        normalized_name,
-        normalized_name,
+    canonical_name = normalize_service_name(
+    service_name
     )
 
     url = (
