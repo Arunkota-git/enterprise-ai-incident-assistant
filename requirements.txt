@@ -44,6 +44,7 @@ langsmith==0.14.17
 markdown-it-py==4.3.0
 MarkupSafe==3.0.4
 mdurl==0.1.2
+numpy==2.4.6
 opentelemetry-api==1.45.2
 opentelemetry-exporter-http-transport==0.66b2
 opentelemetry-exporter-otlp-common==0.66b2

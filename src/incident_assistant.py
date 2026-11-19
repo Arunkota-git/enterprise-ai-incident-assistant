@@ -11,6 +11,7 @@ from src.tools import (
     get_service_health,
     get_recent_logs,
     get_recent_deployments,
+    search_runbooks,
 )
 
 
@@ -58,7 +59,20 @@ Determine:
 - recommended immediate action
 
 Use tool results as evidence when tools are available.
-Do not invent monitoring information that was not returned by a tool.
+
+You have access to:
+- live service health information
+- recent application logs
+- recent deployment information
+- enterprise runbooks and operational procedures
+
+Use live monitoring tools for current system evidence.
+
+Use runbooks for approved investigation and operational guidance.
+
+Do not invent monitoring information, root causes,
+procedures, or system facts that were not provided
+by the incident description or tool results.
 """,
         ),
         (
@@ -77,6 +91,7 @@ tools = [
     get_service_health,
     get_recent_logs,
     get_recent_deployments,
+    search_runbooks,
 ]
 
 
@@ -101,7 +116,7 @@ tool_enabled_model = model.bind_tools(
 
 
 # ---------------------------------------------------------
-# 7. Existing structured-output chain
+# 7. Structured-output chain
 # ---------------------------------------------------------
 
 chain = prompt | structured_model
@@ -177,7 +192,7 @@ def analyse_incident(
 
         # -------------------------------------------------
         # STEP 1:
-        # Convert the prompt into LangChain messages
+        # Convert the incident prompt into messages
         # -------------------------------------------------
 
         prompt_value = prompt.invoke(
@@ -203,7 +218,7 @@ def analyse_incident(
             ai_message.tool_calls,
         )
 
-        # Temporary learning/debug output
+        # Temporary visibility while learning/debugging
         print(
             "TOOL CALLS:",
             ai_message.tool_calls,
@@ -212,7 +227,7 @@ def analyse_incident(
 
         # -------------------------------------------------
         # STEP 3:
-        # Preserve Gemini's complete AIMessage
+        # Preserve Gemini's AIMessage
         # -------------------------------------------------
 
         messages.append(
@@ -243,19 +258,34 @@ def analyse_incident(
 
             # ---------------------------------------------
             # STEP 5:
-            # Ask Gemini to produce the final analysis
-            # using the tool evidence
+            # Ask Gemini to reason over all evidence
             # ---------------------------------------------
 
             messages.append(
                 HumanMessage(
                     content=(
                         "Using the original incident description "
-                        "and the tool results above, produce the "
+                        "and all tool results above, produce the "
                         "final incident analysis. "
-                        "Use monitoring evidence where available. "
-                        "Clearly base conclusions on returned data "
-                        "and do not invent unavailable system facts."
+
+                        "Treat monitoring health, application logs, "
+                        "and deployment results as live operational "
+                        "evidence. "
+
+                        "Treat retrieved runbook content as approved "
+                        "operational guidance, not as proof of the "
+                        "current system state. "
+
+                        "Use the runbook guidance when recommending "
+                        "investigation or remediation actions. "
+
+                        "Base conclusions only on the supplied "
+                        "evidence. "
+
+                        "Do not invent monitoring data, root causes, "
+                        "procedures, deployment information, or "
+                        "system facts that were not provided by "
+                        "the tools."
                     )
                 )
             )

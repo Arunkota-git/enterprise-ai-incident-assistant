@@ -1,6 +1,9 @@
 import httpx
 from langchain_core.tools import tool
 from src.config import MONITORING_API_URL
+from src.services.knowledge_service import (
+    search_runbook_knowledge,
+)
 
 
 SERVICE_HEALTH = {
@@ -213,3 +216,41 @@ def get_recent_deployments(service_name: str) -> dict:
             ),
             "error": str(error),
         }
+
+@tool
+def search_runbooks(
+    query: str,
+    service_name: str,
+    k: int = 3,
+) -> dict:
+    """
+    Search enterprise incident runbooks and operational procedures.
+
+    Use this tool when an incident requires internal operational
+    guidance, investigation procedures, troubleshooting steps,
+    rollback guidance, security guidance, or recommended actions.
+
+    This tool returns internal runbook evidence.
+    It does not return live monitoring data.
+
+    Use service_name to restrict retrieval to the affected
+    enterprise service.
+    """
+
+    normalized_name = (
+        service_name
+        .strip()
+        .lower()
+    )
+
+    canonical_name = SERVICE_ALIASES.get(
+        normalized_name,
+        normalized_name,
+    )
+
+    return search_runbook_knowledge(
+        query=query,
+        service=canonical_name,
+        environment="production",
+        k=k,
+    )

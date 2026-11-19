@@ -17,6 +17,11 @@ GEMINI_FALLBACK_MODEL = os.getenv(
     "gemini-3.5-flash-lite",
 )
 
+EMBEDDING_MODEL = os.getenv(
+    "EMBEDDING_MODEL",
+    "gemini-embedding-2",
+)
+
 
 if not GEMINI_API_KEY:
     raise RuntimeError(

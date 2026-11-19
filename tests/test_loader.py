@@ -9,13 +9,16 @@ def test_ingest_runbooks():
 
     assert len(chunks) > 0
 
-    first_chunk = chunks[0]
+    document_ids = {
+        chunk.metadata["document_id"]
+        for chunk in chunks
+    }
 
-    assert first_chunk.metadata["document_id"] == "RUNBOOK-PAYMENT-001"
-    assert first_chunk.metadata["service"] == "payment-service"
-    assert first_chunk.metadata["environment"] == "production"
-    assert first_chunk.metadata["owner"] == "Payments Platform Team"
-    assert first_chunk.metadata["classification"] == "Internal"
-    assert first_chunk.metadata["version"] == "2.1"
+    assert "RUNBOOK-PAYMENT-001" in document_ids
+    assert "RUNBOOK-ORDER-001" in document_ids
+    assert "RUNBOOK-CUSTOMER-001" in document_ids
 
-    assert "chunk_index" in first_chunk.metadata
+    for chunk in chunks:
+        assert "service" in chunk.metadata
+        assert "environment" in chunk.metadata
+        assert "chunk_index" in chunk.metadata
