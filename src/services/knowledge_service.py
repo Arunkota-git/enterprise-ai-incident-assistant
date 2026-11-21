@@ -1,54 +1,7 @@
-from pathlib import Path
-
-from src.retrieval.retriever import (
-    create_runbook_retriever,
-    retrieve_runbook_context_with_scores,
+from src.retrieval.pgvector_store import (
+    search_runbook_chunks,
 )
 
-
-# ---------------------------------------------------------
-# Project paths
-# ---------------------------------------------------------
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-RUNBOOK_DIRECTORY = (
-    PROJECT_ROOT
-    / "data"
-    / "raw"
-    / "runbooks"
-)
-
-
-# ---------------------------------------------------------
-# Cached vector store
-# ---------------------------------------------------------
-
-_vector_store = None
-
-
-def get_runbook_vector_store():
-    """
-    Build the development vector store once and reuse it.
-
-    Later this implementation will be replaced by a
-    persistent vector database such as pgvector.
-    """
-
-    global _vector_store
-
-    if _vector_store is None:
-
-        _vector_store = create_runbook_retriever(
-            str(RUNBOOK_DIRECTORY)
-        )
-
-    return _vector_store
-
-
-# ---------------------------------------------------------
-# Runbook search service
-# ---------------------------------------------------------
 
 def search_runbook_knowledge(
     query: str,
@@ -57,9 +10,8 @@ def search_runbook_knowledge(
     k: int = 3,
 ) -> dict:
     """
-    Retrieve operational knowledge from enterprise runbooks.
-
-    Returns evidence only. It does not call an LLM.
+    Search persistent enterprise runbook knowledge
+    stored in PostgreSQL + pgvector.
     """
 
     if not query.strip():
@@ -72,51 +24,32 @@ def search_runbook_knowledge(
         min(k, 5),
     )
 
-    vector_store = get_runbook_vector_store()
-
-    results = retrieve_runbook_context_with_scores(
+    rows = search_runbook_chunks(
         query=query,
-        vector_store=vector_store,
-        k=k,
         service=service,
         environment=environment,
+        k=k,
     )
 
-    evidence = []
+    results = []
 
-    for document, score in results:
+    for row in rows:
 
-        evidence.append(
+        results.append(
             {
+                "document_id": row[0],
+                "service": row[1],
+                "environment": row[2],
+                "section": row[3],
+                "subsection": row[4],
+                "chunk_index": row[5],
+                "version": row[6],
+                "source": row[7],
+                "content": row[8],
                 "score": round(
-                    float(score),
+                    float(row[9]),
                     4,
                 ),
-                "document_id": document.metadata.get(
-                    "document_id"
-                ),
-                "service": document.metadata.get(
-                    "service"
-                ),
-                "environment": document.metadata.get(
-                    "environment"
-                ),
-                "section": document.metadata.get(
-                    "heading_2"
-                ),
-                "subsection": document.metadata.get(
-                    "heading_3"
-                ),
-                "chunk_index": document.metadata.get(
-                    "chunk_index"
-                ),
-                "version": document.metadata.get(
-                    "version"
-                ),
-                "source": document.metadata.get(
-                    "source"
-                ),
-                "content": document.page_content,
             }
         )
 
@@ -124,6 +57,6 @@ def search_runbook_knowledge(
         "query": query,
         "service": service,
         "environment": environment,
-        "result_count": len(evidence),
-        "results": evidence,
+        "result_count": len(results),
+        "results": results,
     }

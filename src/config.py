@@ -22,6 +22,9 @@ EMBEDDING_MODEL = os.getenv(
     "gemini-embedding-2",
 )
 
+DATABASE_URL = os.getenv(
+    "DATABASE_URL"
+)
 
 if not GEMINI_API_KEY:
     raise RuntimeError(

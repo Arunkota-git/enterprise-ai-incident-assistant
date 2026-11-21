@@ -1,56 +1,34 @@
+import re
+
 import httpx
 from langchain_core.tools import tool
+
 from src.config import MONITORING_API_URL
 from src.services.knowledge_service import (
     search_runbook_knowledge,
 )
-import re
 
 
-SERVICE_HEALTH = {
-    "payment-service": {
-        "service": "payment-service",
-        "status": "degraded",
-        "latency_ms": 820,
-        "error_rate": 7.4,
-        "active_instances": 5,
-        "healthy_instances": 3,
-    },
-    "order-service": {
-        "service": "order-service",
-        "status": "healthy",
-        "latency_ms": 145,
-        "error_rate": 0.3,
-        "active_instances": 6,
-        "healthy_instances": 6,
-    },
-    "customer-service": {
-        "service": "customer-service",
-        "status": "healthy",
-        "latency_ms": 110,
-        "error_rate": 0.1,
-        "active_instances": 4,
-        "healthy_instances": 4,
-    },
-}
-
-
-import re
-
+# ---------------------------------------------------------
+# 1. Service aliases
+# ---------------------------------------------------------
 
 SERVICE_ALIASES = {
+    # Payment
     "payment-api": "payment-service",
     "payments-api": "payment-service",
     "payment": "payment-service",
     "payments": "payment-service",
     "payment-service": "payment-service",
 
+    # Order
     "order-api": "order-service",
     "orders-api": "order-service",
     "order": "order-service",
     "orders": "order-service",
     "order-service": "order-service",
 
+    # Customer
     "customer-api": "customer-service",
     "customers-api": "customer-service",
     "customer": "customer-service",
@@ -58,6 +36,10 @@ SERVICE_ALIASES = {
     "customer-service": "customer-service",
 }
 
+
+# ---------------------------------------------------------
+# 2. Service-name normalisation
+# ---------------------------------------------------------
 
 def normalize_service_name(
     service_name: str,
@@ -67,30 +49,47 @@ def normalize_service_name(
     canonical enterprise service identifiers.
 
     Examples:
+
         Payment API
         payment_api
         payment-api
         PAYMENT API
 
     all become:
+
         payment-service
     """
 
-    normalized = service_name.strip().lower()
+    normalized = (
+        service_name
+        .strip()
+        .lower()
+    )
 
-    # Convert spaces and underscores to hyphens
+    # Convert spaces and underscores to hyphens.
+    #
+    # Payment API
+    # payment_api
+    #
+    # become:
+    #
+    # payment-api
+
     normalized = re.sub(
         r"[\s_]+",
         "-",
         normalized,
     )
 
-    # Remove repeated hyphens
+    # Remove repeated hyphens if present.
+
     normalized = re.sub(
         r"-+",
         "-",
         normalized,
     )
+
+    # Convert known aliases to canonical service names.
 
     return SERVICE_ALIASES.get(
         normalized,
@@ -98,14 +97,25 @@ def normalize_service_name(
     )
 
 
+# ---------------------------------------------------------
+# 3. Service health tool
+# ---------------------------------------------------------
+
 @tool
-def get_service_health(service_name: str) -> dict:
+def get_service_health(
+    service_name: str,
+) -> dict:
     """
-    Get the current health and monitoring metrics for an enterprise service.
+    Get current health and monitoring metrics
+    for an enterprise service.
+
+    Use this tool when investigating service availability,
+    latency, error rates, unhealthy instances, or general
+    service degradation.
     """
 
     canonical_name = normalize_service_name(
-    service_name
+        service_name
     )
 
     url = (
@@ -114,6 +124,7 @@ def get_service_health(service_name: str) -> dict:
     )
 
     try:
+
         response = httpx.get(
             url,
             timeout=5.0,
@@ -124,41 +135,51 @@ def get_service_health(service_name: str) -> dict:
         return response.json()
 
     except httpx.HTTPStatusError as error:
+
         if error.response.status_code == 404:
+
             return {
                 "service": canonical_name,
                 "status": "unknown",
                 "message": (
-                    f"No monitoring data found for '{canonical_name}'."
+                    f"No monitoring data found for "
+                    f"'{canonical_name}'."
                 ),
             }
 
         raise
 
     except httpx.RequestError as error:
+
         return {
             "service": canonical_name,
             "status": "unavailable",
-            "message": "Monitoring service could not be reached.",
+            "message": (
+                "Monitoring service could not be reached."
+            ),
             "error": str(error),
         }
 
 
+# ---------------------------------------------------------
+# 4. Recent logs tool
+# ---------------------------------------------------------
+
 @tool
-def get_recent_logs(service_name: str) -> dict:
+def get_recent_logs(
+    service_name: str,
+) -> dict:
     """
     Get recent application logs for an enterprise service.
 
-    Use this tool when investigating errors, exceptions, failures,
-    timeouts, database problems, dependency problems, or when the
-    cause of an incident needs investigation.
+    Use this tool when investigating errors, exceptions,
+    failures, timeouts, database problems, dependency
+    problems, or when the cause of an incident needs
+    investigation.
     """
 
-    normalized_name = service_name.strip().lower()
-
-    canonical_name = SERVICE_ALIASES.get(
-        normalized_name,
-        normalized_name,
+    canonical_name = normalize_service_name(
+        service_name
     )
 
     url = (
@@ -167,6 +188,7 @@ def get_recent_logs(service_name: str) -> dict:
     )
 
     try:
+
         response = httpx.get(
             url,
             timeout=5.0,
@@ -179,6 +201,7 @@ def get_recent_logs(service_name: str) -> dict:
     except httpx.HTTPStatusError as error:
 
         if error.response.status_code == 404:
+
             return {
                 "service": canonical_name,
                 "status": "unknown",
@@ -202,21 +225,24 @@ def get_recent_logs(service_name: str) -> dict:
         }
 
 
+# ---------------------------------------------------------
+# 5. Recent deployments tool
+# ---------------------------------------------------------
+
 @tool
-def get_recent_deployments(service_name: str) -> dict:
+def get_recent_deployments(
+    service_name: str,
+) -> dict:
     """
     Get recent deployments for an enterprise service.
 
-    Use this tool when investigating whether a recent release,
-    deployment, configuration change, or version update may have
-    contributed to an incident.
+    Use this tool when investigating whether a recent
+    release, deployment, configuration change, or version
+    update may have contributed to an incident.
     """
 
-    normalized_name = service_name.strip().lower()
-
-    canonical_name = SERVICE_ALIASES.get(
-        normalized_name,
-        normalized_name,
+    canonical_name = normalize_service_name(
+        service_name
     )
 
     url = (
@@ -225,6 +251,7 @@ def get_recent_deployments(service_name: str) -> dict:
     )
 
     try:
+
         response = httpx.get(
             url,
             timeout=5.0,
@@ -237,6 +264,7 @@ def get_recent_deployments(service_name: str) -> dict:
     except httpx.HTTPStatusError as error:
 
         if error.response.status_code == 404:
+
             return {
                 "service": canonical_name,
                 "status": "unknown",
@@ -260,6 +288,11 @@ def get_recent_deployments(service_name: str) -> dict:
             "error": str(error),
         }
 
+
+# ---------------------------------------------------------
+# 6. Runbook / RAG search tool
+# ---------------------------------------------------------
+
 @tool
 def search_runbooks(
     query: str,
@@ -267,28 +300,24 @@ def search_runbooks(
     k: int = 3,
 ) -> dict:
     """
-    Search enterprise incident runbooks and operational procedures.
+    Search enterprise incident runbooks and
+    operational procedures.
 
-    Use this tool when an incident requires internal operational
-    guidance, investigation procedures, troubleshooting steps,
-    rollback guidance, security guidance, or recommended actions.
+    Use this tool when an incident requires internal
+    operational guidance, investigation procedures,
+    troubleshooting steps, rollback guidance, security
+    guidance, or recommended actions.
 
     This tool returns internal runbook evidence.
+
     It does not return live monitoring data.
 
     Use service_name to restrict retrieval to the affected
     enterprise service.
     """
 
-    normalized_name = (
+    canonical_name = normalize_service_name(
         service_name
-        .strip()
-        .lower()
-    )
-
-    canonical_name = SERVICE_ALIASES.get(
-        normalized_name,
-        normalized_name,
     )
 
     return search_runbook_knowledge(
