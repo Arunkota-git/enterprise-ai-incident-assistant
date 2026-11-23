@@ -1,24 +1,21 @@
-import pytest
-
-from src import incident_assistant
+from src.incident_assistant import redact_sensitive_data
 
 
-class FakeFailingChain:
-    def invoke(self, data):
-        raise Exception("Simulated Gemini failure")
+def test_sensitive_data_is_redacted():
 
-
-def test_analyse_incident_handles_ai_failure(monkeypatch):
-    monkeypatch.setattr(
-        incident_assistant,
-        "chain",
-        FakeFailingChain(),
+    text = (
+        "Customer arun@example.com reported an issue. "
+        "password=Secret123 "
+        "api_key=abcxyz123"
     )
 
-    with pytest.raises(
-        RuntimeError,
-        match="Unable to analyse incident using the AI service",
-    ):
-        incident_assistant.analyse_incident(
-            "Payment service is unavailable"
-        )
+    result = redact_sensitive_data(
+        text
+    )
+
+    assert "arun@example.com" not in result
+    assert "Secret123" not in result
+    assert "abcxyz123" not in result
+
+    assert "[REDACTED_EMAIL]" in result
+    assert "[REDACTED_SECRET]" in result

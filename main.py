@@ -10,9 +10,14 @@ logging.basicConfig(
 
 def main():
     incident = """
-    Customers are unable to complete card payments.
-    The payment API is returning HTTP 503 errors.
-    The issue started 15 minutes ago and affects all UK customers.
+    Payment API is returning HTTP 503 errors for UK customers
+    and customers cannot complete card payments.
+
+    Database requests appear to be timing out.
+
+    Investigate the live system, check whether a recent deployment
+    may be involved, and use the approved production runbook to
+    recommend the immediate engineering action.
     """
 
     try:
