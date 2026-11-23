@@ -1,86 +1,42 @@
 import pytest
 
-from src.retrieval.retriever import (
-    create_runbook_retriever,
-    retrieve_runbook_context,
-)
-
-
-@pytest.fixture(scope="module")
-def vector_store():
-
-    return create_runbook_retriever(
-        "data/raw/runbooks"
-    )
+from src.retrieval.pgvector_store import search_runbook_chunks
 
 
 TEST_CASES = [
     {
-        "question": (
-            "Payment API is returning 503 errors and "
-            "database connections are timing out."
-        ),
+        "query": "payment API database timeout 503",
         "service": "payment-service",
         "expected_section": "Database Connection Timeout",
     },
     {
-        "question": (
-            "Customers cannot create orders and "
-            "database queries are very slow."
-        ),
-        "service": "order-service",
-        "expected_section": "Database Timeout",
+        "query": "recent payment deployment may have caused incident",
+        "service": "payment-service",
+        "expected_section": "Recent Deployment Investigation",
     },
     {
-        "question": (
-            "Customer profiles cannot be retrieved "
-            "and profile API latency has increased."
-        ),
-        "service": "customer-service",
-        "expected_section": "Customer Profile Retrieval Failure",
+        "query": "payment incident contains customer PII or API keys",
+        "service": "payment-service",
+        "expected_section": "Security",
     },
 ]
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    "test_case",
-    TEST_CASES,
-)
-def test_retrieval_quality(
-    vector_store,
-    test_case,
-):
+@pytest.mark.parametrize("test_case", TEST_CASES)
+def test_retrieval_quality(test_case):
 
-    results = retrieve_runbook_context(
-        query=test_case["question"],
-        vector_store=vector_store,
-        k=3,
+    results = search_runbook_chunks(
+        query=test_case["query"],
         service=test_case["service"],
-        environment="production",
+        k=3,
     )
 
-    print("\nQUESTION:")
-    print(test_case["question"])
-
-    print("\nRETRIEVED:")
-
-    for document in results:
-
-        print(
-            document.metadata.get("service"),
-            "|",
-            document.metadata.get("heading_2"),
-            "| chunk",
-            document.metadata.get("chunk_index"),
-        )
-
-    retrieved_sections = {
-        document.metadata.get("heading_2")
-        for document in results
-    }
+    sections = [
+        result[3]
+        for result in results
+    ]
 
     assert (
         test_case["expected_section"]
-        in retrieved_sections
+        in sections
     )

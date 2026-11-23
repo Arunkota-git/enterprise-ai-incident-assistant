@@ -1,31 +1,23 @@
-from typing import Literal
-
 from pydantic import BaseModel, Field
-
-
-class IncidentRequest(BaseModel):
-    incident: str = Field(
-        min_length=10,
-        description="Incident description to analyse"
-    )
 
 
 class IncidentAnalysis(BaseModel):
     summary: str = Field(
-        description="Short summary of the incident"
+        min_length=1
     )
 
-    severity: Literal[
-        "Low",
-        "Medium",
-        "High",
-        "Critical",
-    ]
+    severity: str = Field(
+        min_length=1
+    )
 
     category: str = Field(
-        description="Technical category of the incident"
+        min_length=1
     )
 
     recommended_action: str = Field(
-        description="Recommended immediate action"
+        min_length=1
+    )
+
+    system_action: str = Field(
+        min_length=1
     )
