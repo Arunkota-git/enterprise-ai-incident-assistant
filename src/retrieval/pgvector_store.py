@@ -1,3 +1,8 @@
+import boto3
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
 import psycopg
 
 from pgvector.utils import Vector
@@ -224,3 +229,57 @@ def search_runbook_chunks(
             rows = cursor.fetchall()
 
     return rows
+
+
+def ingest_runbooks_from_s3(bucket_name: str):
+
+    s3 = boto3.client(
+        "s3",
+        region_name="eu-north-1"
+    )
+
+    prefix = "runbooks/"
+
+    paginator = s3.get_paginator("list_objects_v2")
+
+    with TemporaryDirectory() as temp_dir:
+
+        downloaded_count = 0
+
+        for page in paginator.paginate(
+            Bucket=bucket_name,
+            Prefix=prefix
+        ):
+
+            for obj in page.get("Contents", []):
+
+                object_key = obj["Key"]
+                filename = object_key[len(prefix):]
+
+                # Process Markdown files directly under runbooks/
+                if (
+                    not filename.endswith(".md")
+                    or "/" in filename
+                    or "\\" in filename
+                    or ":" in filename
+                ):
+                    continue
+
+                local_path = Path(temp_dir) / filename
+
+                s3.download_file(
+                    bucket_name,
+                    object_key,
+                    str(local_path)
+                )
+
+                downloaded_count += 1
+
+                print(f"Downloaded: {object_key}")
+
+        if downloaded_count == 0:
+            raise RuntimeError("No runbooks found in S3.")
+
+        print(f"Downloaded {downloaded_count} runbooks")
+
+        return ingest_runbooks_to_pgvector(temp_dir)
