@@ -1,8 +1,11 @@
+
 import json
 import logging
 import re
 import time
 
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextvars import copy_context
 from typing import Any, TypedDict
 
 import psycopg
@@ -77,6 +80,7 @@ def validate_incident_input(
             normalized,
             re.IGNORECASE,
         ):
+
             logger.warning(
                 "Potential prompt injection detected"
             )
@@ -299,11 +303,6 @@ tool_enabled_model = model.bind_tools(
 def print_tools_requested(
     tool_calls: list,
 ) -> None:
-    """
-    Display tools selected by Gemini.
-
-    Intended mainly for local development.
-    """
 
     if not tool_calls:
         return
@@ -316,11 +315,13 @@ def print_tools_requested(
         tool_calls,
         start=1,
     ):
+
         print(
             f"\n{index}. {tool_call['name']}"
         )
 
         for key, value in tool_call["args"].items():
+
             print(
                 f"   {key}: {value}"
             )
@@ -330,410 +331,248 @@ def print_tool_result(
     tool_name: str,
     result: dict,
 ) -> None:
-    """
-    Display tool results in a readable format.
-
-    Intended for development/debugging.
-    """
 
     print("\n" + "-" * 70)
 
     print(
-        tool_name
-        .upper()
-        .replace("_", " ")
+        tool_name.upper().replace("_", " ")
     )
 
     print("-" * 70)
 
-    # -----------------------------------------------------
-    # Service unavailable
-    # -----------------------------------------------------
-
-    if result.get("status") == "unavailable":
-
-        print(
-            "Service : "
-            f"{result.get('service', 'Unknown')}"
+    print(
+        json.dumps(
+            result,
+            indent=2,
+            default=str,
         )
-
-        print(
-            "Status  : UNAVAILABLE"
-        )
-
-        print(
-            "Message : "
-            f"{result.get('message', 'No message available')}"
-        )
-
-        return
-
-    # -----------------------------------------------------
-    # Service health
-    # -----------------------------------------------------
-
-    if tool_name == "get_service_health":
-
-        print(
-            "Service           : "
-            f"{result.get('service')}"
-        )
-
-        print(
-            "Status            : "
-            f"{result.get('status')}"
-        )
-
-        print(
-            "Latency           : "
-            f"{result.get('latency_ms')} ms"
-        )
-
-        print(
-            "Error Rate        : "
-            f"{result.get('error_rate')}%"
-        )
-
-        print(
-            "Healthy Instances : "
-            f"{result.get('healthy_instances')} / "
-            f"{result.get('active_instances')}"
-        )
-
-    # -----------------------------------------------------
-    # Recent logs
-    # -----------------------------------------------------
-
-    elif tool_name == "get_recent_logs":
-
-        logs = result.get(
-            "logs",
-            [],
-        )
-
-        if not logs:
-
-            print(
-                result.get(
-                    "message",
-                    "No recent logs returned.",
-                )
-            )
-
-            return
-
-        for log in logs:
-
-            timestamp = log.get(
-                "timestamp"
-            )
-
-            level = log.get(
-                "level",
-                "INFO",
-            )
-
-            message = log.get(
-                "message",
-                "",
-            )
-
-            if timestamp:
-
-                print(
-                    f"[{timestamp}] "
-                    f"[{level}] "
-                    f"{message}"
-                )
-
-            else:
-
-                print(
-                    f"[{level}] "
-                    f"{message}"
-                )
-
-    # -----------------------------------------------------
-    # Recent deployments
-    # -----------------------------------------------------
-
-    elif tool_name == "get_recent_deployments":
-
-        deployments = result.get(
-            "deployments",
-            [],
-        )
-
-        if not deployments:
-
-            print(
-                result.get(
-                    "message",
-                    "No recent deployments returned.",
-                )
-            )
-
-            return
-
-        for index, deployment in enumerate(
-            deployments,
-            start=1,
-        ):
-
-            print(
-                f"\nDeployment {index}"
-            )
-
-            print(
-                "Version     : "
-                f"{deployment.get('version')}"
-            )
-
-            print(
-                "Deployed At : "
-                f"{deployment.get('deployed_at')}"
-            )
-
-            if deployment.get(
-                "deployed_by"
-            ):
-
-                print(
-                    "Deployed By : "
-                    f"{deployment.get('deployed_by')}"
-                )
-
-            if deployment.get(
-                "status"
-            ):
-
-                print(
-                    "Status      : "
-                    f"{deployment.get('status')}"
-                )
-
-    # -----------------------------------------------------
-    # RAG / Runbook search
-    # -----------------------------------------------------
-
-    elif tool_name == "search_runbooks":
-
-        print(
-            "Query       : "
-            f"{result.get('query')}"
-        )
-
-        print(
-            "Service     : "
-            f"{result.get('service')}"
-        )
-
-        print(
-            "Environment : "
-            f"{result.get('environment')}"
-        )
-
-        print(
-            "Results     : "
-            f"{result.get('result_count')}"
-        )
-
-        results = result.get(
-            "results",
-            [],
-        )
-
-        if not results:
-
-            print(
-                "\nNo matching runbook content found."
-            )
-
-            return
-
-        print()
-
-        for index, item in enumerate(
-            results,
-            start=1,
-        ):
-
-            section = (
-                item.get("section")
-                or "Unknown Section"
-            )
-
-            subsection = item.get(
-                "subsection"
-            )
-
-            print(
-                f"{index}. {section}"
-            )
-
-            if subsection:
-
-                print(
-                    "   Subsection : "
-                    f"{subsection}"
-                )
-
-            print(
-                "   Similarity : "
-                f"{item.get('score')}"
-            )
-
-            print(
-                "   Document   : "
-                f"{item.get('document_id')}"
-            )
-
-            print(
-                "   Chunk      : "
-                f"{item.get('chunk_index')}"
-            )
-
-    # -----------------------------------------------------
-    # Generic fallback
-    # -----------------------------------------------------
-
-    else:
-
-        print(
-            json.dumps(
-                result,
-                indent=2,
-                default=str,
-            )
-        )
+    )
 
 
 # =========================================================
-# 11. Tool Executor
+# 11. Parallel Tool Executor - NEW
 # =========================================================
 
-def execute_tool_calls(
-    ai_message,
-) -> tuple[list[ToolMessage], list[str]]:
+# Shared thread pool.
+# Maximum four active tool workers per application process.
+
+tool_executor = ThreadPoolExecutor(
+    max_workers=4,
+    thread_name_prefix="incident-tool",
+)
+
+
+# Only independent read-only tools are allowed
+# to execute concurrently.
+
+PARALLEL_SAFE_TOOLS = {
+    "get_service_health",
+    "get_recent_logs",
+    "get_recent_deployments",
+    "search_runbooks",
+}
+
+
+def execute_single_tool(
+    tool_call: dict,
+) -> tuple[ToolMessage, str | None]:
     """
-    Execute tools requested by Gemini.
+    Execute one tool independently.
 
-    Returns:
-        tool_messages:
-            Tool results that will be returned to Gemini.
-
-        unavailable_tools:
-            Tools whose external dependencies
-            were unavailable.
-
-    Also records execution duration for
-    observability.
+    Return its ToolMessage and unavailable tool name,
+    if applicable.
     """
 
-    tool_messages = []
-    unavailable_tools = []
+    tool_name = tool_call["name"]
+    tool_args = tool_call["args"]
 
-    for tool_call in ai_message.tool_calls:
+    selected_tool = tool_map.get(tool_name)
 
-        tool_name = tool_call["name"]
-        tool_args = tool_call["args"]
+    if selected_tool is None:
 
-        logger.info(
-            "Tool execution started "
-            "tool=%s",
-            tool_name,
+        raise ValueError(
+            f"Unknown tool requested: {tool_name}"
         )
 
-        selected_tool = tool_map.get(
-            tool_name
-        )
+    logger.info(
+        "Tool execution started tool=%s",
+        tool_name,
+    )
 
-        if selected_tool is None:
+    tool_start = time.perf_counter()
 
-            raise ValueError(
-                f"Unknown tool requested: {tool_name}"
-            )
-
-        # -------------------------------------------------
-        # Execute and measure tool
-        # -------------------------------------------------
-
-        tool_start = time.perf_counter()
+    try:
 
         tool_result = selected_tool.invoke(
             tool_args
         )
 
-        tool_duration_ms = (
-            time.perf_counter()
-            - tool_start
-        ) * 1000
+    except Exception:
 
-        # -------------------------------------------------
-        # Graceful degradation
-        # -------------------------------------------------
+        logger.exception(
+            "Tool execution failed tool=%s",
+            tool_name,
+        )
 
-        if (
-            tool_result.get("status")
-            == "unavailable"
-        ):
+        # Preserve existing LangGraph retry behaviour.
+        raise
+
+    tool_duration_ms = (
+        time.perf_counter() - tool_start
+    ) * 1000
+
+    tool_status = tool_result.get(
+        "status",
+        "success",
+    )
+
+    unavailable_tool = None
+
+    if tool_status == "unavailable":
+
+        unavailable_tool = tool_name
+
+        logger.warning(
+            "Tool unavailable tool=%s",
+            tool_name,
+        )
+
+    logger.info(
+        "Tool execution completed "
+        "tool=%s "
+        "duration_ms=%.2f "
+        "status=%s",
+        tool_name,
+        tool_duration_ms,
+        tool_status,
+    )
+
+    # Preserve the original LLM tool-call ID.
+    tool_message = ToolMessage(
+        content=json.dumps(
+            tool_result,
+            default=str,
+        ),
+        tool_call_id=tool_call["id"],
+    )
+
+    return tool_message, unavailable_tool
+
+
+def execute_tool_calls(
+    ai_message,
+) -> tuple[list[ToolMessage], list[str]]:
+    """
+    Execute independent tools concurrently.
+
+    Preserve original tool-call order, graceful
+    degradation and LangSmith tracing context.
+    """
+
+    tool_calls = ai_message.tool_calls
+
+    if not tool_calls:
+        return [], []
+
+    # Validate the complete set before executing any tool.
+    for tool_call in tool_calls:
+
+        if tool_call["name"] not in tool_map:
+
+            raise ValueError(
+                f"Unknown tool requested: "
+                f"{tool_call['name']}"
+            )
+
+    execution_start = time.perf_counter()
+
+    tool_messages = []
+    unavailable_tools = []
+
+    parallel_safe = all(
+        tool_call["name"] in PARALLEL_SAFE_TOOLS
+        for tool_call in tool_calls
+    )
+
+    logger.info(
+        "Tool batch execution started "
+        "tool_count=%d mode=%s",
+        len(tool_calls),
+        "parallel" if parallel_safe else "sequential",
+    )
+
+    if parallel_safe:
+
+        # Submit independent tools to the shared pool.
+        futures = [
+            tool_executor.submit(
+                copy_context().run,
+                execute_single_tool,
+                tool_call,
+            )
+            for tool_call in tool_calls
+        ]
+
+        # Wait for all submitted tools to finish before
+        # propagating any exception to LangGraph.
+        wait(futures)
+
+        # Collect results in the original tool-call order.
+        results = [
+            future.result()
+            for future in futures
+        ]
+
+    else:
+
+        # Future tools not explicitly approved for
+        # concurrency will execute sequentially.
+        results = [
+            execute_single_tool(tool_call)
+            for tool_call in tool_calls
+        ]
+
+    for tool_call, result in zip(
+        tool_calls,
+        results,
+    ):
+
+        tool_message, unavailable_tool = result
+
+        tool_messages.append(tool_message)
+
+        if unavailable_tool is not None:
 
             unavailable_tools.append(
-                tool_name
+                unavailable_tool
             )
 
-            logger.warning(
-                "Tool unavailable "
-                "tool=%s",
-                tool_name,
+        # Avoid printing raw operational evidence
+        # during normal production INFO logging.
+        if logger.isEnabledFor(logging.DEBUG):
+
+            print_tool_result(
+                tool_call["name"],
+                json.loads(tool_message.content),
             )
 
-        # -------------------------------------------------
-        # Development output
-        # -------------------------------------------------
+    execution_duration_ms = (
+        time.perf_counter() - execution_start
+    ) * 1000
 
-        print_tool_result(
-            tool_name,
-            tool_result,
-        )
-
-        # -------------------------------------------------
-        # Observability
-        # -------------------------------------------------
-
-        tool_status = tool_result.get(
-            "status",
-            "success",
-        )
-
-        logger.info(
-            "Tool execution completed "
-            "tool=%s "
-            "duration_ms=%.2f "
-            "status=%s",
-            tool_name,
-            tool_duration_ms,
-            tool_status,
-        )
-
-        # -------------------------------------------------
-        # Return evidence to Gemini
-        # -------------------------------------------------
-
-        tool_messages.append(
-            ToolMessage(
-                content=json.dumps(
-                    tool_result,
-                    default=str,
-                ),
-                tool_call_id=tool_call["id"],
-            )
-        )
-
-    return (
-        tool_messages,
+    logger.info(
+        "Tool batch execution completed "
+        "mode=%s "
+        "tool_count=%d "
+        "duration_ms=%.2f "
+        "unavailable_tools=%s",
+        "parallel" if parallel_safe else "sequential",
+        len(tool_calls),
+        execution_duration_ms,
         unavailable_tools,
     )
+
+    return tool_messages, unavailable_tools
 
 
 # =========================================================
@@ -741,9 +580,6 @@ def execute_tool_calls(
 # =========================================================
 
 class IncidentState(TypedDict):
-    """
-    Shared state passed between LangGraph nodes.
-    """
 
     incident: str
     messages: list
@@ -759,23 +595,12 @@ class IncidentState(TypedDict):
 def decide_tools_node(
     state: IncidentState,
 ) -> dict:
-    """
-    Ask Gemini to analyse the incident
-    and determine which tools are required.
-    """
 
     logger.info(
-        "LangGraph node started "
-        "node=decide_tools"
+        "LangGraph node started node=decide_tools"
     )
 
-    incident = state[
-        "incident"
-    ]
-
-    # -----------------------------------------------------
-    # Build initial prompt
-    # -----------------------------------------------------
+    incident = state["incident"]
 
     prompt_value = prompt.invoke(
         {
@@ -783,13 +608,7 @@ def decide_tools_node(
         }
     )
 
-    messages = (
-        prompt_value.to_messages()
-    )
-
-    # -----------------------------------------------------
-    # Ask Gemini which tools are needed
-    # -----------------------------------------------------
+    messages = prompt_value.to_messages()
 
     llm_start = time.perf_counter()
 
@@ -798,8 +617,7 @@ def decide_tools_node(
     )
 
     llm_duration_ms = (
-        time.perf_counter()
-        - llm_start
+        time.perf_counter() - llm_start
     ) * 1000
 
     logger.info(
@@ -811,30 +629,23 @@ def decide_tools_node(
     )
 
     logger.info(
-        "LangGraph tools selected "
-        "tool_names=%s",
+        "LangGraph tools selected tool_names=%s",
         [
             tool_call["name"]
-            for tool_call
-            in ai_message.tool_calls
+            for tool_call in ai_message.tool_calls
         ],
     )
 
-    print_tools_requested(
-        ai_message.tool_calls
-    )
+    if logger.isEnabledFor(logging.DEBUG):
 
-    # -----------------------------------------------------
-    # Preserve Gemini decision
-    # -----------------------------------------------------
+        print_tools_requested(
+            ai_message.tool_calls
+        )
 
-    messages.append(
-        ai_message
-    )
+    messages.append(ai_message)
 
     logger.info(
-        "LangGraph node completed "
-        "node=decide_tools"
+        "LangGraph node completed node=decide_tools"
     )
 
     return {
@@ -850,29 +661,14 @@ def decide_tools_node(
 def execute_tools_node(
     state: IncidentState,
 ) -> dict:
-    """
-    Execute tools requested by Gemini.
-
-    Tool failures returning status=unavailable
-    are recorded but do not terminate the workflow.
-    """
 
     logger.info(
-        "LangGraph node started "
-        "node=execute_tools"
+        "LangGraph node started node=execute_tools"
     )
 
-    ai_message = state[
-        "ai_message"
-    ]
+    ai_message = state["ai_message"]
 
-    messages = state[
-        "messages"
-    ]
-
-    # -----------------------------------------------------
-    # Defensive check
-    # -----------------------------------------------------
+    messages = state["messages"]
 
     if not ai_message.tool_calls:
 
@@ -885,24 +681,13 @@ def execute_tools_node(
             "unavailable_tools": [],
         }
 
-    # -----------------------------------------------------
-    # Execute selected tools
-    # -----------------------------------------------------
-
     (
         tool_messages,
         unavailable_tools,
-    ) = execute_tool_calls(
-        ai_message
-    )
-
-    # -----------------------------------------------------
-    # Add evidence to conversation
-    # -----------------------------------------------------
+    ) = execute_tool_calls(ai_message)
 
     updated_messages = (
-        messages
-        + tool_messages
+        messages + tool_messages
     )
 
     if unavailable_tools:
@@ -914,8 +699,7 @@ def execute_tools_node(
         )
 
     logger.info(
-        "LangGraph node completed "
-        "node=execute_tools"
+        "LangGraph node completed node=execute_tools"
     )
 
     return {
@@ -931,31 +715,17 @@ def execute_tools_node(
 def final_analysis_node(
     state: IncidentState,
 ) -> dict:
-    """
-    Produce the final structured incident analysis
-    using all available evidence.
-
-    Missing operational evidence is explicitly
-    communicated to Gemini.
-    """
 
     logger.info(
-        "LangGraph node started "
-        "node=final_analysis"
+        "LangGraph node started node=final_analysis"
     )
 
-    messages = state[
-        "messages"
-    ]
+    messages = state["messages"]
 
     unavailable_tools = state.get(
         "unavailable_tools",
         [],
     )
-
-    # -----------------------------------------------------
-    # Graceful degradation instructions
-    # -----------------------------------------------------
 
     availability_instruction = ""
 
@@ -980,10 +750,6 @@ def final_analysis_node(
             "unavailable_tools=%s",
             unavailable_names,
         )
-
-    # -----------------------------------------------------
-    # Final grounding instruction
-    # -----------------------------------------------------
 
     final_instruction = HumanMessage(
         content=(
@@ -1025,13 +791,8 @@ def final_analysis_node(
     )
 
     final_messages = (
-        messages
-        + [final_instruction]
+        messages + [final_instruction]
     )
-
-    # -----------------------------------------------------
-    # Generate final structured output
-    # -----------------------------------------------------
 
     llm_start = time.perf_counter()
 
@@ -1040,8 +801,7 @@ def final_analysis_node(
     )
 
     llm_duration_ms = (
-        time.perf_counter()
-        - llm_start
+        time.perf_counter() - llm_start
     ) * 1000
 
     logger.info(
@@ -1050,29 +810,20 @@ def final_analysis_node(
         llm_duration_ms,
     )
 
-    # -----------------------------------------------------
-    # Deterministic business routing
-    # -----------------------------------------------------
-
     result.system_action = route_incident(
         result.severity
     )
 
     logger.info(
         "Deterministic incident routing completed "
-        "severity=%s "
-        "system_action=%s",
+        "severity=%s system_action=%s",
         result.severity,
         result.system_action,
     )
 
     logger.info(
-        "LangGraph node completed "
-        "node=final_analysis"
+        "LangGraph node completed node=final_analysis"
     )
-
-    # Store plain dictionary in checkpoint state.
-    # This avoids persisting custom Pydantic objects.
 
     return {
         "messages": final_messages,
@@ -1087,28 +838,19 @@ def final_analysis_node(
 def route_after_tool_decision(
     state: IncidentState,
 ) -> str:
-    """
-    Route to tool execution when Gemini requested tools.
 
-    Otherwise proceed directly to final analysis.
-    """
-
-    ai_message = state[
-        "ai_message"
-    ]
+    ai_message = state["ai_message"]
 
     if ai_message.tool_calls:
 
         logger.info(
-            "LangGraph route "
-            "destination=execute_tools"
+            "LangGraph route destination=execute_tools"
         )
 
         return "execute_tools"
 
     logger.info(
-        "LangGraph route "
-        "destination=final_analysis"
+        "LangGraph route destination=final_analysis"
     )
 
     return "final_analysis"
@@ -1131,11 +873,6 @@ graph_builder = StateGraph(
     IncidentState
 )
 
-
-# ---------------------------------------------------------
-# Register Nodes
-# ---------------------------------------------------------
-
 graph_builder.add_node(
     "decide_tools",
     decide_tools_node,
@@ -1154,20 +891,10 @@ graph_builder.add_node(
     retry_policy=retry_policy,
 )
 
-
-# ---------------------------------------------------------
-# START -> decide_tools
-# ---------------------------------------------------------
-
 graph_builder.add_edge(
     START,
     "decide_tools",
 )
-
-
-# ---------------------------------------------------------
-# decide_tools -> execute_tools OR final_analysis
-# ---------------------------------------------------------
 
 graph_builder.add_conditional_edges(
     "decide_tools",
@@ -1178,20 +905,10 @@ graph_builder.add_conditional_edges(
     },
 )
 
-
-# ---------------------------------------------------------
-# execute_tools -> final_analysis
-# ---------------------------------------------------------
-
 graph_builder.add_edge(
     "execute_tools",
     "final_analysis",
 )
-
-
-# ---------------------------------------------------------
-# final_analysis -> END
-# ---------------------------------------------------------
 
 graph_builder.add_edge(
     "final_analysis",
@@ -1208,21 +925,15 @@ checkpoint_database_url = DATABASE_URL.replace(
     "postgresql://",
 )
 
-
 checkpoint_connection = psycopg.connect(
     checkpoint_database_url,
     autocommit=True,
     row_factory=dict_row,
 )
 
-
 checkpointer = PostgresSaver(
     checkpoint_connection
 )
-
-
-# Creates LangGraph checkpoint tables/migrations.
-# Safe to call when the application starts.
 
 checkpointer.setup()
 
@@ -1244,30 +955,6 @@ def analyse_incident(
     incident: str,
     thread_id: str = "incident-demo-002",
 ) -> IncidentAnalysis:
-    """
-    Analyse an enterprise incident using
-    the LangGraph workflow.
-
-    Security flow:
-
-        raw incident
-            ->
-        input validation
-            ->
-        prompt-injection detection
-            ->
-        PII / secret redaction
-            ->
-        LangGraph
-            ->
-        tools + RAG + Gemini
-            ->
-        structured IncidentAnalysis
-    """
-
-    # -----------------------------------------------------
-    # Basic validation
-    # -----------------------------------------------------
 
     if not incident.strip():
 
@@ -1275,17 +962,9 @@ def analyse_incident(
             "Incident description cannot be empty"
         )
 
-    # -----------------------------------------------------
-    # Prompt-injection protection
-    # -----------------------------------------------------
-
     validate_incident_input(
         incident
     )
-
-    # -----------------------------------------------------
-    # PII / secret redaction
-    # -----------------------------------------------------
 
     safe_incident = redact_sensitive_data(
         incident
@@ -1294,12 +973,9 @@ def analyse_incident(
     if safe_incident != incident:
 
         logger.info(
-            "Sensitive data redacted "
-            "thread_id=%s",
+            "Sensitive data redacted thread_id=%s",
             thread_id,
         )
-
-    # Never log the raw incident description.
 
     logger.info(
         "Starting LangGraph incident analysis "
@@ -1309,10 +985,6 @@ def analyse_incident(
 
     try:
 
-        # -------------------------------------------------
-        # Initial workflow state
-        # -------------------------------------------------
-
         initial_state: IncidentState = {
             "incident": safe_incident,
             "messages": [],
@@ -1321,19 +993,11 @@ def analyse_incident(
             "result": None,
         }
 
-        # -------------------------------------------------
-        # LangGraph configuration
-        # -------------------------------------------------
-
         config = {
             "configurable": {
                 "thread_id": thread_id,
             }
         }
-
-        # -------------------------------------------------
-        # Execute and measure complete workflow
-        # -------------------------------------------------
 
         workflow_start = time.perf_counter()
 
@@ -1343,8 +1007,7 @@ def analyse_incident(
         )
 
         workflow_duration_ms = (
-            time.perf_counter()
-            - workflow_start
+            time.perf_counter() - workflow_start
         ) * 1000
 
         logger.info(
@@ -1359,11 +1022,6 @@ def analyse_incident(
                 [],
             ),
         )
-
-        # -------------------------------------------------
-        # Convert persisted dictionary back to
-        # application Pydantic model
-        # -------------------------------------------------
 
         result = IncidentAnalysis.model_validate(
             final_state["result"]
@@ -1381,10 +1039,8 @@ def analyse_incident(
 
         return result
 
-    # Preserve validation errors so FastAPI can
-    # convert them to an HTTP 400 response.
-
     except ValueError:
+
         raise
 
     except Exception as error:

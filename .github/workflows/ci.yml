@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -9,7 +10,6 @@ on:
   pull_request:
     branches:
       - main
-
 
 jobs:
 
@@ -63,17 +63,30 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run deterministic tests
+      - name: Run API and routing tests
         run: |
           python -m pytest \
             tests/test_api.py \
             tests/test_routing.py \
             -v
 
+      - name: Run embedding cache tests
+        run: |
+          python -m pytest \
+            tests/test_embedding_cache.py \
+            -v
+
+      - name: Run incident assistant tests
+        run: |
+          python -m pytest \
+            tests/test_incident_assistant.py \
+            -v
 
   docker:
     name: Build Docker Image
     runs-on: ubuntu-latest
+
+    needs: test
 
     steps:
 
