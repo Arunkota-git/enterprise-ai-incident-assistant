@@ -1,191 +1,89 @@
 
-import json
-
-from threading import Barrier
-from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import patch
 
 import pytest
 
-from src.incident_assistant import (
-    redact_sensitive_data,
-    execute_tool_calls,
-    tool_map,
-)
 
+@pytest.fixture
+def store(monkeypatch):
 
-# =========================================================
-# 1. Sensitive Data Redaction
-# =========================================================
-
-def test_sensitive_data_is_redacted():
-
-    text = (
-        "Customer arun@example.com reported an issue. "
-        "password=Secret123 "
-        "api_key=abcxyz123"
+    monkeypatch.setenv(
+        "GEMINI_API_KEY",
+        "test-key",
     )
 
-    result = redact_sensitive_data(text)
+    from src.retrieval import pgvector_store
 
-    assert "arun@example.com" not in result
-    assert "Secret123" not in result
-    assert "abcxyz123" not in result
+    pgvector_store.embedding_cache.clear()
 
-    assert "[REDACTED_EMAIL]" in result
-    assert "[REDACTED_SECRET]" in result
+    yield pgvector_store
+
+    pgvector_store.embedding_cache.clear()
 
 
-# =========================================================
-# 2. Parallel Tool Execution
-# =========================================================
+# 1. Verify repeated queries use the cache
 
-def test_tools_execute_concurrently(monkeypatch):
+def test_repeated_query_uses_cache(store):
 
-    tool_names = [
-        "get_service_health",
-        "get_recent_logs",
-        "get_recent_deployments",
-        "search_runbooks",
-    ]
+    with patch.object(
+        store,
+        "embed_text",
+        return_value=[0.1] * 3072,
+    ) as mock_embed:
 
-    # All four tools must reach this point concurrently.
-    barrier = Barrier(4, timeout=5)
-
-    def mock_tool_execution(args):
-
-        barrier.wait()
-
-        return {
-            "status": "success",
-            "service": args["service_name"],
-        }
-
-    mock_tools = {}
-
-    for tool_name in tool_names:
-
-        mock_tool = Mock()
-
-        mock_tool.invoke.side_effect = (
-            mock_tool_execution
+        first = store.get_cached_embedding(
+            "Payment database timeout"
         )
 
-        monkeypatch.setitem(
-            tool_map,
-            tool_name,
-            mock_tool,
+        second = store.get_cached_embedding(
+            "Payment database timeout"
         )
 
-        mock_tools[tool_name] = mock_tool
+        assert first == second
+        assert len(first) == 3072
+        assert mock_embed.call_count == 1
 
-    ai_message = SimpleNamespace(
-        tool_calls=[
-            {
-                "name": tool_name,
-                "args": {
-                    "service_name": "payment-service"
-                },
-                "id": f"call-{index}",
-            }
-            for index, tool_name in enumerate(
-                tool_names
-            )
-        ]
-    )
 
-    messages, unavailable_tools = (
-        execute_tool_calls(ai_message)
-    )
+# 2. Verify different queries generate embeddings
 
-    assert len(messages) == 4
-    assert unavailable_tools == []
+def test_different_queries_generate_embeddings(store):
 
-    # Preserve the original tool-call order.
-    assert [
-        message.tool_call_id
-        for message in messages
-    ] == [
-        "call-0",
-        "call-1",
-        "call-2",
-        "call-3",
-    ]
+    with patch.object(
+        store,
+        "embed_text",
+        return_value=[0.1] * 3072,
+    ) as mock_embed:
 
-    for mock_tool in mock_tools.values():
-
-        mock_tool.invoke.assert_called_once_with(
-            {"service_name": "payment-service"}
+        store.get_cached_embedding(
+            "Payment database timeout"
         )
 
+        store.get_cached_embedding(
+            "Order service failure"
+        )
 
-# =========================================================
-# 3. Graceful Degradation
-# =========================================================
-
-def test_unavailable_tool_is_recorded(monkeypatch):
-
-    mock_tool = Mock()
-
-    mock_tool.invoke.return_value = {
-        "status": "unavailable",
-        "message": "Monitoring API unavailable",
-    }
-
-    monkeypatch.setitem(
-        tool_map,
-        "get_service_health",
-        mock_tool,
-    )
-
-    ai_message = SimpleNamespace(
-        tool_calls=[
-            {
-                "name": "get_service_health",
-                "args": {
-                    "service_name": "payment-service"
-                },
-                "id": "call-health",
-            }
-        ]
-    )
-
-    messages, unavailable_tools = (
-        execute_tool_calls(ai_message)
-    )
-
-    assert len(messages) == 1
-
-    assert unavailable_tools == [
-        "get_service_health"
-    ]
-
-    result = json.loads(
-        messages[0].content
-    )
-
-    assert result["status"] == "unavailable"
+        assert mock_embed.call_count == 2
 
 
-# =========================================================
-# 4. Tool Security
-# =========================================================
+# 3. Verify cached embeddings cannot be corrupted
 
-def test_unknown_tool_is_rejected():
+def test_cached_embedding_cannot_be_modified(store):
 
-    ai_message = SimpleNamespace(
-        tool_calls=[
-            {
-                "name": "unauthorised_tool",
-                "args": {},
-                "id": "call-unknown",
-            }
-        ]
-    )
+    with patch.object(
+        store,
+        "embed_text",
+        return_value=[0.1] * 3072,
+    ) as mock_embed:
 
-    with pytest.raises(
-        ValueError,
-        match="Unknown tool requested",
-    ):
+        first = store.get_cached_embedding(
+            "Payment timeout"
+        )
 
-        execute_tool_calls(ai_message)
+        first[0] = 999
+
+        second = store.get_cached_embedding(
+            "Payment timeout"
+        )
+
+        assert second[0] == 0.1
+        assert mock_embed.call_count == 1
